@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../shared/widgets/empty_state.dart';
@@ -7,25 +8,54 @@ import '../../camera/presentation/photo_preview_dialog.dart';
 import '../../motors/application/motor_providers.dart';
 import '../../motors/domain/motor.dart';
 import '../../notifications/application/notification_providers.dart';
+import '../application/maintenance_export_service.dart';
 import '../application/maintenance_providers.dart';
 import '../domain/maintenance_record.dart';
 import 'maintenance_form_dialog.dart';
 import 'part_consequence_dialog.dart';
 
-class MaintenanceListScreen extends ConsumerWidget {
+class MaintenanceListScreen extends ConsumerStatefulWidget {
   const MaintenanceListScreen({super.key});
 
   static const routeName = '/maintenance';
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MaintenanceListScreen> createState() =>
+      _MaintenanceListScreenState();
+}
+
+class _MaintenanceListScreenState extends ConsumerState<MaintenanceListScreen> {
+  MaintenanceStatus? _statusFilter;
+
+  int _resolveCurrentKm(MaintenanceRecord record, List<Motor> motors) {
+    final matchingMotor = motors.cast<Motor?>().firstWhere(
+          (m) => m?.id == record.motorId,
+          orElse: () => null,
+        );
+    return matchingMotor?.currentKilometer ?? record.lastReplacedKilometer;
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final maintenance = ref.watch(maintenanceListProvider);
     final motors = ref.watch(motorListProvider).valueOrNull ?? const <Motor>[];
+    final items = maintenance.valueOrNull ?? const <MaintenanceRecord>[];
+    final motorKilometers = {
+      for (final m in motors) m.id: m.currentKilometer,
+    };
 
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pengingat & Perawatan'),
         actions: [
+          if (items.isNotEmpty)
+            IconButton(
+              key: const Key('exportMaintenanceCsvButton'),
+              icon: const Icon(Icons.file_download_outlined),
+              tooltip: 'Ekspor Laporan Servis (CSV)',
+              onPressed: () =>
+                  _showExportDialog(context, items, motorKilometers),
+            ),
           IconButton(
             icon: const Icon(Icons.notifications_outlined),
             tooltip: 'Pusat Notifikasi Servis',
@@ -69,53 +99,195 @@ class MaintenanceListScreen extends ConsumerWidget {
             );
           }
 
-          return RefreshIndicator(
-            onRefresh: () async {
-              await ref.read(maintenanceListProvider.notifier).reload();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Catatan perawatan berhasil diperbarui'),
-                    duration: Duration(seconds: 1),
-                  ),
-                );
-              }
-            },
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 860),
-                child: ListView.separated(
-                  key: const Key('maintenanceList'),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) {
-                    final record = items[index];
-                    final matchingMotor = motors.cast<Motor?>().firstWhere(
-                          (m) => m?.id == record.motorId,
-                          orElse: () => null,
-                        );
-                    final currentKm = matchingMotor?.currentKilometer ??
-                        record.lastReplacedKilometer;
+          final summary = MaintenanceExportService.generateSummary(
+            items,
+            motorKilometers: motorKilometers,
+          );
+          final filteredItems = _statusFilter == null
+              ? items
+              : items.where((record) {
+                  final currentKm = _resolveCurrentKm(record, motors);
+                  return record.calculateStatus(currentKm) == _statusFilter;
+                }).toList();
 
-                    return _MaintenanceCard(
-                      record: record,
-                      motor: matchingMotor,
-                      currentKm: currentKm,
-                      onEdit: () => _showForm(context, record: record),
-                      onDelete: () => _confirmDelete(context, ref, record),
-                      onLearnConsequences: () =>
-                          _showConsequences(context, record.partType),
-                      onPreviewPhoto: record.photoUrl.isNotEmpty
-                          ? () => _previewPhoto(context, record)
-                          : null,
-                    );
-                  },
-                ),
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 860),
+              child: Column(
+                children: [
+                  _MaintenanceSummaryBanner(summary: summary),
+                  _MaintenanceFilterBar(
+                    selectedStatus: _statusFilter,
+                    summary: summary,
+                    onSelected: (status) =>
+                        setState(() => _statusFilter = status),
+                  ),
+                  Expanded(
+                    child: filteredItems.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.filter_alt_off_outlined,
+                                    size: 44,
+                                    color: Colors.grey.shade400,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  Text(
+                                    'Tidak ada komponen berstatus "${_statusFilter!.label}".',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton(
+                                    onPressed: () =>
+                                        setState(() => _statusFilter = null),
+                                    child: const Text('Tampilkan Semua'),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              await ref
+                                  .read(maintenanceListProvider.notifier)
+                                  .reload();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Catatan perawatan berhasil diperbarui',
+                                    ),
+                                    duration: Duration(seconds: 1),
+                                  ),
+                                );
+                              }
+                            },
+                            child: ListView.separated(
+                              key: const Key('maintenanceList'),
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                              itemCount: filteredItems.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (context, index) {
+                                final record = filteredItems[index];
+                                final matchingMotor =
+                                    motors.cast<Motor?>().firstWhere(
+                                          (m) => m?.id == record.motorId,
+                                          orElse: () => null,
+                                        );
+                                final currentKm =
+                                    matchingMotor?.currentKilometer ??
+                                        record.lastReplacedKilometer;
+
+                                return _MaintenanceCard(
+                                  record: record,
+                                  motor: matchingMotor,
+                                  currentKm: currentKm,
+                                  onEdit: () =>
+                                      _showForm(context, record: record),
+                                  onDelete: () =>
+                                      _confirmDelete(context, ref, record),
+                                  onLearnConsequences: () =>
+                                      _showConsequences(
+                                          context, record.partType),
+                                  onPreviewPhoto: record.photoUrl.isNotEmpty
+                                      ? () => _previewPhoto(context, record)
+                                      : null,
+                                );
+                              },
+                            ),
+                          ),
+                  ),
+                ],
               ),
             ),
           );
         },
+      ),
+    );
+  }
+
+  Future<void> _showExportDialog(
+    BuildContext context,
+    List<MaintenanceRecord> items,
+    Map<String, int> motorKilometers,
+  ) async {
+    final csv = MaintenanceExportService.exportToCsv(
+      items,
+      motorKilometers: motorKilometers,
+    );
+    final summary = MaintenanceExportService.generateSummary(
+      items,
+      motorKilometers: motorKilometers,
+    );
+
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Ekspor Laporan Perawatan (CSV)'),
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 380),
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Total ${summary.totalRecords} catatan • '
+                  '${summary.urgentCount} ganti segera, '
+                  '${summary.warningCount} perhatian, '
+                  '${summary.safeCount} aman.',
+                  style: Theme.of(dialogContext).textTheme.bodyMedium,
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.grey.shade300),
+                  ),
+                  child: SelectableText(
+                    csv,
+                    key: const Key('exportedCsvPreview'),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Tutup'),
+          ),
+          FilledButton.icon(
+            key: const Key('copyMaintenanceCsvButton'),
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: csv));
+              if (!dialogContext.mounted) return;
+              Navigator.pop(dialogContext);
+              if (!context.mounted) return;
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text('Laporan CSV berhasil disalin ke clipboard!'),
+                  behavior: SnackBarBehavior.floating,
+                ),
+              );
+            },
+            icon: const Icon(Icons.copy_outlined, size: 18),
+            label: const Text('Salin CSV'),
+          ),
+        ],
       ),
     );
   }
@@ -444,6 +616,111 @@ class _MaintenanceCard extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _MaintenanceSummaryBanner extends StatelessWidget {
+  const _MaintenanceSummaryBanner({required this.summary});
+
+  final MaintenanceSummaryReport summary;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final hasUrgent = summary.hasUrgentParts;
+    final bgColor = hasUrgent
+        ? Colors.red.shade50
+        : (summary.isAllSafe ? Colors.green.shade50 : Colors.orange.shade50);
+    final borderColor = hasUrgent
+        ? Colors.red.shade200
+        : (summary.isAllSafe ? Colors.green.shade200 : Colors.orange.shade200);
+    final accentColor = hasUrgent
+        ? Colors.red.shade800
+        : (summary.isAllSafe ? Colors.green.shade800 : Colors.orange.shade900);
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+      child: Container(
+        key: const Key('maintenanceSummaryBanner'),
+        width: double.infinity,
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: bgColor,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: borderColor),
+        ),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(
+              hasUrgent
+                  ? Icons.warning_amber_rounded
+                  : (summary.isAllSafe
+                      ? Icons.verified_outlined
+                      : Icons.info_outline),
+              color: accentColor,
+              size: 20,
+            ),
+            Text(
+              summary.isAllSafe
+                  ? 'Semua ${summary.totalRecords} komponen dalam kondisi aman.'
+                  : 'Risiko tertunda: ${summary.urgentCount} segera ganti, '
+                      '${summary.warningCount} perhatian '
+                      '(Estimasi risiko Rp${summary.totalEstimatedRiskCost})',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: accentColor,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _MaintenanceFilterBar extends StatelessWidget {
+  const _MaintenanceFilterBar({
+    required this.selectedStatus,
+    required this.summary,
+    required this.onSelected,
+  });
+
+  final MaintenanceStatus? selectedStatus;
+  final MaintenanceSummaryReport summary;
+  final ValueChanged<MaintenanceStatus?> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    final options = <(MaintenanceStatus?, String, int)>[
+      (null, 'Semua', summary.totalRecords),
+      (MaintenanceStatus.urgent, MaintenanceStatus.urgent.label, summary.urgentCount),
+      (MaintenanceStatus.warning, MaintenanceStatus.warning.label, summary.warningCount),
+      (MaintenanceStatus.safe, MaintenanceStatus.safe.label, summary.safeCount),
+    ];
+
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: Row(
+        children: options.map((entry) {
+          final status = entry.$1;
+          final label = entry.$2;
+          final count = entry.$3;
+          return Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilterChip(
+              key: Key('maintenanceFilter_${status?.name ?? 'all'}'),
+              label: Text('$label ($count)'),
+              selected: selectedStatus == status,
+              onSelected: (_) => onSelected(status),
+            ),
+          );
+        }).toList(),
       ),
     );
   }

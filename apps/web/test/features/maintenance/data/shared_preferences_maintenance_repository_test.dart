@@ -18,6 +18,7 @@ void main() {
         lastReplacedAt: DateTime(2026, 9, 1),
         lastReplacedKilometer: 5000,
         notes: 'Oli MPX2 0.8L',
+        photoUrl: 'receipt_photo://img_001',
       ),
     );
 
@@ -27,6 +28,25 @@ void main() {
     expect((await reopenedSession.getAll()).single.id, created.id);
     expect((await reopenedSession.getAll()).single.partType, 'Oli Mesin');
     expect((await reopenedSession.getAll()).single.lastReplacedKilometer, 5000);
+    expect((await reopenedSession.getAll()).single.photoUrl, 'receipt_photo://img_001');
+
+    // Catat penggantian kedua untuk part yang sama — riwayat lama & fotonya tidak terhapus
+    final secondReplacement = await reopenedSession.create(
+      MaintenanceDraft(
+        motorId: 'motor-1',
+        partType: 'Oli Mesin',
+        lastReplacedAt: DateTime(2026, 11, 1),
+        lastReplacedKilometer: 8000,
+        notes: 'Oli kedua',
+        photoUrl: 'receipt_photo://img_002',
+      ),
+    );
+    final historyAfterSecond = await reopenedSession.getAll();
+    expect(historyAfterSecond.length, 2);
+    expect(historyAfterSecond.first.id, secondReplacement.id);
+    expect(historyAfterSecond.first.photoUrl, 'receipt_photo://img_002');
+    expect(historyAfterSecond.last.id, created.id);
+    expect(historyAfterSecond.last.photoUrl, 'receipt_photo://img_001');
 
     await reopenedSession.update(
       created.id,
@@ -36,11 +56,16 @@ void main() {
         lastReplacedAt: DateTime(2026, 10, 1),
         lastReplacedKilometer: 7500,
         notes: 'Oli Shell Advance 10W-40',
+        photoUrl: 'receipt_photo://img_updated',
       ),
     );
-    expect((await reopenedSession.getAll()).single.lastReplacedKilometer, 7500);
+    final updatedRecord =
+        (await reopenedSession.getAll()).firstWhere((r) => r.id == created.id);
+    expect(updatedRecord.lastReplacedKilometer, 7500);
+    expect(updatedRecord.photoUrl, 'receipt_photo://img_updated');
 
     await reopenedSession.delete(created.id);
+    await reopenedSession.delete(secondReplacement.id);
     expect(await reopenedSession.getAll(), isEmpty);
   });
 }

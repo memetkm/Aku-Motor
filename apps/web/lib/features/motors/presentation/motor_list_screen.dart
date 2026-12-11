@@ -7,13 +7,27 @@ import '../application/motor_providers.dart';
 import '../domain/motor.dart';
 import 'motor_form_dialog.dart';
 
-class MotorListScreen extends ConsumerWidget {
+class MotorListScreen extends ConsumerStatefulWidget {
   const MotorListScreen({super.key});
 
   static const routeName = '/motors';
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MotorListScreen> createState() => _MotorListScreenState();
+}
+
+class _MotorListScreenState extends ConsumerState<MotorListScreen> {
+  final _searchController = TextEditingController();
+  String _searchQuery = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final motors = ref.watch(motorListProvider);
     return Scaffold(
       appBar: AppBar(title: const Text('Motor saya')),
@@ -42,32 +56,96 @@ class MotorListScreen extends ConsumerWidget {
               onAction: () => _showForm(context),
             );
           }
-          return RefreshIndicator(
-            onRefresh: () async {
-              await ref.read(motorListProvider.notifier).reload();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text('Daftar motor berhasil diperbarui'),
-                    duration: Duration(seconds: 1),
+
+          final filteredItems = _searchQuery.isEmpty
+              ? items
+              : items.where((motor) {
+                  final text =
+                      '${motor.brand} ${motor.model} ${motor.year}'.toLowerCase();
+                  return text.contains(_searchQuery);
+                }).toList();
+
+          return Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 800),
+              child: Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+                    child: TextField(
+                      key: const Key('motorSearchField'),
+                      controller: _searchController,
+                      decoration: InputDecoration(
+                        hintText: 'Cari merek, model, atau tahun...',
+                        prefixIcon: const Icon(Icons.search),
+                        isDense: true,
+                        suffixIcon: _searchQuery.isNotEmpty
+                            ? IconButton(
+                                key: const Key('clearMotorSearchButton'),
+                                icon: const Icon(Icons.clear),
+                                tooltip: 'Hapus pencarian',
+                                onPressed: () {
+                                  setState(() {
+                                    _searchController.clear();
+                                    _searchQuery = '';
+                                  });
+                                },
+                              )
+                            : null,
+                      ),
+                      onChanged: (value) => setState(
+                        () => _searchQuery = value.trim().toLowerCase(),
+                      ),
+                    ),
                   ),
-                );
-              }
-            },
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 800),
-                child: ListView.separated(
-                  key: const Key('motorList'),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 96),
-                  itemCount: items.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: 12),
-                  itemBuilder: (context, index) => _MotorCard(
-                    motor: items[index],
-                    onEdit: () => _showForm(context, motor: items[index]),
-                    onDelete: () => _confirmDelete(context, ref, items[index]),
+                  Expanded(
+                    child: filteredItems.isEmpty
+                        ? Center(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Text(
+                                'Tidak ada motor yang cocok dengan "$_searchQuery".',
+                                textAlign: TextAlign.center,
+                              ),
+                            ),
+                          )
+                        : RefreshIndicator(
+                            onRefresh: () async {
+                              await ref.read(motorListProvider.notifier).reload();
+                              if (context.mounted) {
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  const SnackBar(
+                                    content: Text(
+                                      'Daftar motor berhasil diperbarui',
+                                    ),
+                                    duration: Duration(seconds: 1),
+                                  ),
+                                );
+                              }
+                            },
+                            child: ListView.separated(
+                              key: const Key('motorList'),
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
+                              itemCount: filteredItems.length,
+                              separatorBuilder: (_, __) =>
+                                  const SizedBox(height: 12),
+                              itemBuilder: (context, index) => _MotorCard(
+                                motor: filteredItems[index],
+                                onEdit: () => _showForm(
+                                  context,
+                                  motor: filteredItems[index],
+                                ),
+                                onDelete: () => _confirmDelete(
+                                  context,
+                                  ref,
+                                  filteredItems[index],
+                                ),
+                              ),
+                            ),
+                          ),
                   ),
-                ),
+                ],
               ),
             ),
           );
@@ -190,7 +268,11 @@ class _MotorCard extends StatelessWidget {
       child: ListTile(
         contentPadding: const EdgeInsets.all(16),
         leading: CircleAvatar(
-          child: Text(motor.brand.characters.first.toUpperCase()),
+          child: Text(
+            motor.brand.trim().isEmpty
+                ? 'M'
+                : motor.brand.trim().characters.first.toUpperCase(),
+          ),
         ),
         title: Text('${motor.brand} ${motor.model}'),
         subtitle: Text('${motor.year} • ${motor.currentKilometer} km'),

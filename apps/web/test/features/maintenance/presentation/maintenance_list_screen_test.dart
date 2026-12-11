@@ -150,6 +150,51 @@ void main() {
     expect(find.text('3. Akibat Fatal / Berbahaya'), findsOneWidget);
     expect(find.text('Perbandingan Biaya Nyata:'), findsOneWidget);
   });
+
+  testWidgets('memfilter daftar berdasarkan status dan mengekspor laporan CSV', (tester) async {
+    final safeRecord = MaintenanceRecord(
+      id: 'rec-safe',
+      motorId: 'motor-1',
+      partType: 'V-Belt',
+      lastReplacedAt: DateTime.now(),
+      lastReplacedKilometer: 5500,
+      notes: 'Baru ganti V-Belt',
+      createdAt: DateTime.now(),
+      photoUrl: 'receipt_photo://vbelt_01',
+    );
+
+    await tester.pumpWidget(
+      subject(
+        maintenanceRepository: FakeMaintenanceRepository(
+          records: [sampleRecord, safeRecord],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const Key('maintenanceSummaryBanner')), findsOneWidget);
+    expect(find.text('Oli Mesin'), findsOneWidget);
+    expect(find.text('V-Belt'), findsOneWidget);
+
+    // Filter hanya yang berstatus Aman
+    await tester.tap(find.byKey(const Key('maintenanceFilter_safe')));
+    await tester.pumpAndSettle();
+    expect(find.text('V-Belt'), findsOneWidget);
+    expect(find.text('Oli Mesin'), findsNothing);
+
+    // Kembali ke Semua
+    await tester.tap(find.byKey(const Key('maintenanceFilter_all')));
+    await tester.pumpAndSettle();
+    expect(find.text('Oli Mesin'), findsOneWidget);
+
+    // Buka dialog Ekspor Laporan CSV
+    await tester.tap(find.byKey(const Key('exportMaintenanceCsvButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Ekspor Laporan Perawatan (CSV)'), findsOneWidget);
+    expect(find.byKey(const Key('exportedCsvPreview')), findsOneWidget);
+    expect(find.textContaining('"Oli Mesin"'), findsOneWidget);
+    expect(find.byKey(const Key('copyMaintenanceCsvButton')), findsOneWidget);
+  });
 }
 
 class _DelayedMaintenanceRepository extends FakeMaintenanceRepository {

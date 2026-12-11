@@ -41,16 +41,9 @@ class SharedPreferencesMaintenanceRepository implements MaintenanceRepository {
       lastReplacedKilometer: draft.lastReplacedKilometer,
       notes: draft.notes,
       createdAt: DateTime.now(),
+      photoUrl: draft.photoUrl,
     );
-    // Jika part sudah pernah dicatat untuk motor ini, perbarui rekaman yang lama
-    final existingIndex = items.indexWhere(
-      (r) => r.motorId == draft.motorId && r.partType == draft.partType,
-    );
-    if (existingIndex != -1) {
-      items[existingIndex] = record;
-    } else {
-      items.insert(0, record);
-    }
+    items.insert(0, record);
     await _persist(items);
     return record;
   }
@@ -68,6 +61,7 @@ class SharedPreferencesMaintenanceRepository implements MaintenanceRepository {
       lastReplacedAt: draft.lastReplacedAt,
       lastReplacedKilometer: draft.lastReplacedKilometer,
       notes: draft.notes,
+      photoUrl: draft.photoUrl,
     );
     items[index] = updated;
     await _persist(items);

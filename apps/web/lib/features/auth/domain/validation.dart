@@ -14,19 +14,25 @@ class ValidationRules {
     return null;
   }
 
-  /// Validasi email (wajib diisi, mengandung '@' dan '.').
+  static final RegExp _emailPattern = RegExp(
+    r'^[^\s@]+@[^\s@]+\.[^\s@]{2,}$',
+  );
+  static final RegExp _phoneAllowedPattern = RegExp(r'^[0-9+\-\s()]+$');
+  static final RegExp _nonDigitPattern = RegExp(r'\D');
+
+  /// Validasi email (wajib diisi, sesuai format standar user@domain.tld).
   static String? validateEmail(String? value) {
     if (value == null || value.trim().isEmpty) {
       return 'Email wajib diisi';
     }
     final trimmed = value.trim();
-    if (!trimmed.contains('@') || !trimmed.contains('.')) {
+    if (!_emailPattern.hasMatch(trimmed) || trimmed.contains('..')) {
       return 'Format email tidak valid';
     }
     return null;
   }
 
-  /// Validasi nomor telepon / WhatsApp (wajib diisi, opsional batas panjang minimal).
+  /// Validasi nomor telepon / WhatsApp (wajib diisi, hanya digit/simbol telepon valid, batas panjang digit).
   static String? validatePhone(
     String? value, {
     int minLength = 0,
@@ -36,13 +42,21 @@ class ValidationRules {
     if (value == null || value.trim().isEmpty) {
       return emptyMessage;
     }
-    if (minLength > 0 && value.trim().length < minLength) {
+    final trimmed = value.trim();
+    if (!_phoneAllowedPattern.hasMatch(trimmed)) {
+      return 'Nomor HP hanya boleh berisi angka';
+    }
+    final digitsOnly = trimmed.replaceAll(_nonDigitPattern, '');
+    if (digitsOnly.isEmpty) {
+      return 'Nomor HP hanya boleh berisi angka';
+    }
+    if (minLength > 0 && digitsOnly.length < minLength) {
       return shortMessage;
     }
     return null;
   }
 
-  /// Validasi kata sandi (wajib diisi, minimal 6 karakter).
+  /// Validasi kata sandi (wajib diisi, tanpa spasi awal/akhir, minimal 6 karakter).
   static String? validatePassword(
     String? value, {
     int minLength = 6,
@@ -51,7 +65,10 @@ class ValidationRules {
     if (value == null || value.trim().isEmpty) {
       return emptyMessage;
     }
-    if (value.trim().length < minLength) {
+    if (value != value.trim()) {
+      return 'Kata sandi tidak boleh diawali atau diakhiri spasi';
+    }
+    if (value.length < minLength) {
       return 'Kata sandi minimal $minLength karakter';
     }
     return null;

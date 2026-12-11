@@ -103,6 +103,26 @@ void main() {
       final reloaded = await repo.getCurrentUser();
       expect(reloaded?.name, 'Budi Santoso S.T.');
     });
+
+    test('Login tidak men-trim kata sandi secara diam-diam dan register menolak spasi ujung', () async {
+      final prefs = await SharedPreferences.getInstance();
+      final repo = SharedPreferencesAuthRepository(prefs);
+
+      expect(
+        () => repo.register(
+          name: 'User Spasi',
+          email: 'spasi@akumotor.id',
+          password: '  secret123  ',
+          phoneNumber: '081234567890',
+        ),
+        throwsA(isA<FormatException>()),
+      );
+
+      expect(
+        () => repo.login(email: 'budi@akumotor.id', password: ' password123 '),
+        throwsA(isA<FormatException>()),
+      );
+    });
   });
 }
 

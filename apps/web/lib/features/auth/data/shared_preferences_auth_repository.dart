@@ -37,14 +37,13 @@ class SharedPreferencesAuthRepository implements AuthRepository {
   @override
   Future<User> login({required String email, required String password}) async {
     final cleanEmail = email.trim().toLowerCase();
-    final cleanPassword = password.trim();
 
-    if (cleanEmail.isEmpty || cleanPassword.isEmpty) {
+    if (cleanEmail.isEmpty || password.isEmpty) {
       throw const FormatException('Email dan kata sandi wajib diisi.');
     }
 
     // Default demo account
-    if (cleanEmail == 'budi@akumotor.id' && cleanPassword == 'password123') {
+    if (cleanEmail == 'budi@akumotor.id' && password == 'password123') {
       final user = User(
         id: 'usr-budi-01',
         name: 'Budi Santoso',
@@ -60,7 +59,7 @@ class SharedPreferencesAuthRepository implements AuthRepository {
     final matched = users.cast<Map<String, dynamic>?>().firstWhere(
           (u) =>
               (u?['email'] as String?)?.toLowerCase() == cleanEmail &&
-              u?['password'] == cleanPassword,
+              u?['password'] == password,
           orElse: () => null,
         );
 
@@ -86,6 +85,9 @@ class SharedPreferencesAuthRepository implements AuthRepository {
     if (cleanEmail.isEmpty || password.trim().isEmpty || name.trim().isEmpty) {
       throw const FormatException('Semua field wajib diisi.');
     }
+    if (password != password.trim()) {
+      throw const FormatException('Kata sandi tidak boleh diawali atau diakhiri spasi.');
+    }
     if (password.length < 6) {
       throw const FormatException('Kata sandi minimal 6 karakter.');
     }
@@ -107,7 +109,7 @@ class SharedPreferencesAuthRepository implements AuthRepository {
     );
 
     final record = newUser.toJson();
-    record['password'] = password.trim();
+    record['password'] = password;
     users.add(record);
 
     await _preferences.setString(usersDbKey, jsonEncode(users));

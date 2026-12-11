@@ -1,5 +1,6 @@
 import 'dart:convert';
-import 'dart:io' show HttpClient, HttpClientResponse, HttpHeaders;
+import 'dart:io'
+    show HttpClient, HttpClientRequest, HttpClientResponse, HttpHeaders;
 
 class ApiResponse {
   const ApiResponse({
@@ -34,56 +35,45 @@ class StandardApiClient implements ApiClient {
   StandardApiClient({
     String? baseUrl,
     HttpClient? httpClient,
+    Duration timeout = const Duration(seconds: 15),
   })  : baseUrl = baseUrl ?? 'http://localhost:3000/api',
-        _client = httpClient ?? HttpClient();
+        _client = httpClient ?? HttpClient(),
+        _timeout = timeout;
 
   final String baseUrl;
   final HttpClient _client;
+  final Duration _timeout;
 
   @override
-  Future<ApiResponse> get(String path) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final request = await _client.getUrl(uri);
-    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-    final response = await request.close();
-    final body = await _readResponseBody(response);
-    return ApiResponse(statusCode: response.statusCode, body: body);
-  }
+  Future<ApiResponse> get(String path) => _sendRequest(_client.getUrl, path);
 
   @override
-  Future<ApiResponse> post(String path, {Map<String, dynamic>? body}) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final request = await _client.postUrl(uri);
-    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-    if (body != null) {
-      request.write(jsonEncode(body));
-    }
-    final response = await request.close();
-    final responseBody = await _readResponseBody(response);
-    return ApiResponse(statusCode: response.statusCode, body: responseBody);
-  }
+  Future<ApiResponse> post(String path, {Map<String, dynamic>? body}) =>
+      _sendRequest(_client.postUrl, path, body: body);
 
   @override
-  Future<ApiResponse> put(String path, {Map<String, dynamic>? body}) async {
+  Future<ApiResponse> put(String path, {Map<String, dynamic>? body}) =>
+      _sendRequest(_client.putUrl, path, body: body);
+
+  @override
+  Future<ApiResponse> delete(String path) =>
+      _sendRequest(_client.deleteUrl, path);
+
+  /// Executes an HTTP request with shared JSON headers and timeout handling.
+  Future<ApiResponse> _sendRequest(
+    Future<HttpClientRequest> Function(Uri url) openRequest,
+    String path, {
+    Map<String, dynamic>? body,
+  }) async {
     final uri = Uri.parse('$baseUrl$path');
-    final request = await _client.putUrl(uri);
+    final request = await openRequest(uri).timeout(_timeout);
     request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
     if (body != null) {
       request.write(jsonEncode(body));
     }
-    final response = await request.close();
-    final responseBody = await _readResponseBody(response);
+    final response = await request.close().timeout(_timeout);
+    final responseBody = await _readResponseBody(response).timeout(_timeout);
     return ApiResponse(statusCode: response.statusCode, body: responseBody);
-  }
-
-  @override
-  Future<ApiResponse> delete(String path) async {
-    final uri = Uri.parse('$baseUrl$path');
-    final request = await _client.deleteUrl(uri);
-    request.headers.set(HttpHeaders.contentTypeHeader, 'application/json');
-    final response = await request.close();
-    final body = await _readResponseBody(response);
-    return ApiResponse(statusCode: response.statusCode, body: body);
   }
 
   Future<String> _readResponseBody(HttpClientResponse response) async {

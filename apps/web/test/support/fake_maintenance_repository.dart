@@ -41,6 +41,7 @@ class FakeMaintenanceRepository implements MaintenanceRepository {
       lastReplacedKilometer: draft.lastReplacedKilometer,
       notes: draft.notes,
       createdAt: DateTime(2026, 1, createCalls),
+      photoUrl: draft.photoUrl,
     );
     _records.add(record);
     return record;
@@ -61,6 +62,7 @@ class FakeMaintenanceRepository implements MaintenanceRepository {
       lastReplacedAt: draft.lastReplacedAt,
       lastReplacedKilometer: draft.lastReplacedKilometer,
       notes: draft.notes,
+      photoUrl: draft.photoUrl,
     );
     _records[index] = updated;
     return updated;

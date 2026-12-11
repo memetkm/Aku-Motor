@@ -97,6 +97,37 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Yamaha NMAX'), findsOneWidget);
   });
+
+  testWidgets('menyaring daftar motor berdasarkan kata kunci pencarian', (tester) async {
+    final secondMotor = Motor(
+      id: '2',
+      brand: 'Yamaha',
+      model: 'NMAX 155',
+      year: 2023,
+      currentKilometer: 12000,
+      createdAt: DateTime(2026, 2),
+    );
+
+    await tester.pumpWidget(
+      subject(FakeMotorRepository(motors: [sampleMotor, secondMotor])),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Honda Vario 160'), findsOneWidget);
+    expect(find.text('Yamaha NMAX 155'), findsOneWidget);
+
+    await tester.enterText(find.byKey(const Key('motorSearchField')), 'nmax');
+    await tester.pumpAndSettle();
+
+    expect(find.text('Honda Vario 160'), findsNothing);
+    expect(find.text('Yamaha NMAX 155'), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('clearMotorSearchButton')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Honda Vario 160'), findsOneWidget);
+    expect(find.text('Yamaha NMAX 155'), findsOneWidget);
+  });
 }
 
 class _DelayedLoadRepository extends FakeMotorRepository {

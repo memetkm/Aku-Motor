@@ -166,8 +166,22 @@ class NotificationListNotifier extends AsyncNotifier<List<AppNotification>> {
     List<MaintenanceRecord> records,
     List<Motor> motors,
   ) async {
-    final currentList = state.valueOrNull ?? [];
+    // Evaluate only the latest replacement record per (motorId, partType)
+    // so historical replacement entries do not trigger stale alerts.
+    final latestByPart = <String, MaintenanceRecord>{};
     for (final record in records) {
+      final key = '${record.motorId}::${record.partType}';
+      final existing = latestByPart[key];
+      if (existing == null ||
+          record.lastReplacedAt.isAfter(existing.lastReplacedAt) ||
+          (record.lastReplacedAt.isAtSameMomentAs(existing.lastReplacedAt) &&
+              record.lastReplacedKilometer > existing.lastReplacedKilometer)) {
+        latestByPart[key] = record;
+      }
+    }
+
+    final currentList = state.valueOrNull ?? [];
+    for (final record in latestByPart.values) {
       final motor = motors.cast<Motor?>().firstWhere(
             (m) => m?.id == record.motorId,
             orElse: () => null,

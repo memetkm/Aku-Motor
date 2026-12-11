@@ -101,6 +101,51 @@ void main() {
       expect(notifications.first.type, NotificationType.urgent);
       expect(notifications.first.partName, 'Oli Mesin');
     });
+
+    test('Sinkronisasi mengabaikan catatan historis lama jika sudah ada penggantian baru', () async {
+      final container = ProviderContainer(
+        overrides: [
+          notificationRepositoryProvider.overrideWithValue(
+            InMemoryNotificationRepository(),
+          ),
+        ],
+      );
+
+      final notifier = container.read(notificationListProvider.notifier);
+      await notifier.reload();
+
+      final motor = Motor(
+        id: 'motor-1',
+        brand: 'Honda',
+        model: 'Vario 160',
+        year: 2024,
+        currentKilometer: 10000,
+        createdAt: DateTime(2026),
+      );
+
+      final oldRecord = MaintenanceRecord(
+        id: 'rec-old',
+        motorId: 'motor-1',
+        partType: 'Oli Mesin',
+        lastReplacedAt: DateTime(2026, 1, 1),
+        lastReplacedKilometer: 2000,
+        notes: 'Lama',
+        createdAt: DateTime(2026, 1, 1),
+      );
+      final latestRecord = MaintenanceRecord(
+        id: 'rec-new',
+        motorId: 'motor-1',
+        partType: 'Oli Mesin',
+        lastReplacedAt: DateTime.now(),
+        lastReplacedKilometer: 10000,
+        notes: 'Baru ganti hari ini',
+        createdAt: DateTime.now(),
+      );
+
+      await notifier.syncFromMaintenance([oldRecord, latestRecord], [motor]);
+      final notifications = container.read(notificationListProvider).valueOrNull ?? [];
+      expect(notifications, isEmpty);
+    });
   });
 }
 
